@@ -1,0 +1,94 @@
+\section{The \orderlog Task and Experimental Design}
+\label{sec:method}
+
+\para{The synthetic-ground-truth device.} Each \orderlog document is an order log of $n$
+records, one per line, of the form:
+\begin{quote}\small\ttfamily
+Order \#1042: customer="Linda Clark", region=West, product=Valve,\\
+quantity=37, price\_usd=294.11, status=shipped, priority=high
+\end{quote}
+Because we generate the records with a deterministic seeded generator, the correct answer
+to every summary query is computed programmatically from the same records that produced the
+prompt. There is \emph{no auto-rater and no human in the scoring loop}, so error can be
+measured exactly at lengths far beyond human verification---the property that makes the
+beyond-human extrapolation test possible. We ask the model (temperature 0, no tools, no
+code execution, so we test \emph{native} ingest-and-summarize ability) to return a single
+JSON summary object. Outputs are deliberately bounded---counts, a few names and IDs---so
+that input-length effects are not confounded by output length, the
+``hallucinate-at-the-last'' effect of \citet{yang2025hallucinate}.
+
+\para{Query battery and error types.} Each document is queried with seven fields, each with
+exact ground truth (\tabref{tab:battery}). Five target error types we expect to grow with
+length, and two are \emph{controls} whose answer-set size does not grow with the document:
+the set of distinct regions ($\leq 5$) and the count of cancelled orders (true value always
+$0$). The controls are the scientific anchor: if ``more length $\Rightarrow$ more error''
+were a universal law, they too would degrade. They do not---which is the cleanest possible
+demonstration that the law is type-specific.
+
+\begin{table}[t]
+\centering
+\caption{The \orderlog query battery. Each field has exact programmatic ground truth. The
+last two rows are controls whose answer-set size is bounded independent of document length.}
+\label{tab:battery}
+\small
+\begin{tabular}{@{}llc@{}}
+\toprule
+Query key & Error type measured & A-priori expectation \\
+\midrule
+\texttt{total\_orders} & counting (simple total) & grow \\
+\texttt{count\_returned} & filtered counting & grow \\
+\texttt{total\_quantity} & aggregation / arithmetic sum & grow \\
+\texttt{top\_customer\_by\_quantity} & extremum / single needle (global max) & grow; position-dependent \\
+\texttt{flagged\_order\_ids} & multi-needle retrieval ($K{=}8$): recall \& precision & recall $\downarrow$, fabrication $\uparrow$ \\
+\midrule
+\texttt{distinct\_regions} & bounded-set recall ($\leq 5$) & \textbf{stable (control)} \\
+\texttt{count\_cancelled} & empty-set fabrication (true${}=0$) & \textbf{stable (control)} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\para{Models, lengths, and replication.} We evaluate four models spanning three families
+plus one within-family scale pair: \gptmini and \gptfull (OpenAI direct), and \gemini and
+\claude (via OpenRouter). The length axis is log-spaced over records
+$n \in \{20,40,80,160,320,640,1280,2560\}$, extended to $5{,}120$ for the two 1M-context
+models, corresponding to $\sim$1k$\to$206k tokens (\texttt{cl100k} estimates). We define the
+\textbf{human-verifiable band} as $n \leq 80$ records---a careful person can count and sum
+these in minutes, so the reference human error is $\approx 0$---and the
+\textbf{beyond-human band} as $n \geq 640$ records, where summing or counting hundreds to
+thousands of prose records by hand is infeasible. We collect $30$ independent documents per
+length for the two cheaper models and $16$ for \claude and \gptfull, for a total of $704$
+documents / API calls. All raw outputs are saved to \texttt{results/raw/}.
+
+\para{Reproducibility and determinism.} The generator is deterministic and seeded; exact
+prompts live in \texttt{src/synth.py}, programmatic scoring in \texttt{src/scorer.py}, and
+the async API harness in \texttt{src/harness.py}; per-call latency, usage, and raw responses
+are logged. A run-to-run determinism check (10 repeat calls on one document at temperature 0)
+found metrics near-deterministic; the only material noise was the aggregation sum (std $0.04$
+vs.\ mean $0.23$), far below the document-to-document signal, so our confidence intervals are
+dominated by genuine variation rather than sampling noise. Parse failures were
+$<2.1\%$ (\gemini only); all other responses were valid JSON. The full sweep cost
+$\sim$\$15 in API calls and ran in $\sim$8 minutes of wall-clock time with async
+concurrency (CPU-only orchestration; no GPU).
+
+\para{Metrics.} Counting and aggregation use exact-match rate and absolute relative error
+$|\hat{y}-y|/y$; multi-needle retrieval uses recall, precision, and fabrication rate
+($1-\text{precision}$); extremum uses exact-match accuracy of the maximizing record's
+customer; bounded-set recall uses recall over distinct regions; the empty-set query uses
+fabrication rate $P[\hat{y}\neq 0]$. All point estimates carry bootstrap $95\%$ confidence
+intervals over replicate documents.
+
+\para{Statistical analysis.} For each (model, error type) we fit an ordinary least squares
+regression of per-document error on $\log_2 n$, and report the slope, its $95\%$ confidence
+interval, and a Holm-corrected $p$-value ($\alpha=0.05$ across error types). We classify a
+type as \GROWING when the slope CI lies above $0$, \STABLE when it spans $0$, and
+\SHRINKING when it lies below. For the extrapolation test we fit each trend on the
+verifiable band ($n\leq 80$), build a $95\%$ prediction band from the fit residuals, and
+test whether the observed beyond-human error falls inside it; we report the ratio of
+observed to predicted error. The positional analysis bins each needle by fractional
+position (start / middle / end) and reports miss-rate per bin against length.
+
+\para{Baselines.} The human-error reference ($\approx 0$ in the verifiable band, infeasible
+beyond) \emph{defines} the beyond-human regime rather than supplying a numeric baseline.
+Each model serves as a baseline for the others on the same test documents, and the
+verifiable-band linear fit is itself the predictor whose persistence the extrapolation test
+evaluates.

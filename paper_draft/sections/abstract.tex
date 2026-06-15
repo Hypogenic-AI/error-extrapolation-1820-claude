@@ -1,0 +1,21 @@
+Large language models (LLMs) are routinely asked to read and summarize more data than
+any human could check by hand. If we are to trust those summaries where no human can
+verify them, we need to know which kinds of errors stay bounded as the input grows and
+which silently explode---and whether a reliability trend measured on short, checkable
+inputs can be trusted to extrapolate into the un-checkable regime. Prior work asserts
+this beyond-human persistence question but never tests it, because at length it must
+fall back on automatic raters that carry their own length and position bias. We remove
+that confound with \orderlog, a synthetic data-summarization task whose every answer is
+computable programmatically and therefore exact at \emph{any} length. We run four LLMs
+(\gptmini, \gptfull, \gemini, \claude) over 704 documents spanning $20\to5{,}120$
+records ($\sim$1k$\to$206k tokens) and seven query types. Error-versus-length is not a
+single law: it cleanly splits into \emph{stable} types (bounded-set recall and empty-set
+fabrication; slope $\approx 0$ for all four models) and \emph{growing} types
+(aggregation, counting, omission, needle retrieval). Crucially, the growing trends
+\emph{accelerate} in the beyond-human regime, so a fit on inputs humans can verify
+($\leq 80$ records) systematically under-predicts real error: \gptmini makes $0\%$
+counting error where humans can check but $76\%$ at $2{,}560$ records. Length-robustness
+is strongly model-dependent---the frontier model holds most errors flat to $\sim$100k
+tokens and extrapolates faithfully, while cheaper models fail super-linearly. The danger
+is invisible to the standard practice of validating a metric on short inputs and assuming
+it holds at length.

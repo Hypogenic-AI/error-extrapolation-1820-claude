@@ -1,0 +1,63 @@
+\section{Discussion}
+\label{sec:discussion}
+
+\para{The hypothesis is supported, with structure.} Error-versus-length is heterogeneous,
+not a single law. Aggregation, counting, omission, and needle retrieval grow; bounded-set
+recall and empty-set fabrication stay stable across every model tested; a positional
+lost-in-the-middle effect strengthens with length; and---the signature result---trends fit
+in the verifiable band do \emph{not} simply persist. For weaker models they accelerate, so
+extrapolation under-predicts; for the frontier model they extrapolate much more faithfully.
+
+\para{Why the categories split this way.} The stable types have answer sets whose size is
+bounded \emph{independent} of length: there are $\leq 5$ regions and the cancelled set is
+empty. The model only needs to attend to ``what distinct values exist'', which saturates
+early and does not get harder as records accumulate. The growing types instead require
+integrating information that \emph{scales with the document}: a sum or count touches every
+record, coverage requires finding all of a growing target set, and an extremum requires a
+global argmax over everything. As length grows, attention and working-memory limits bite
+exactly where the task load scales---a clean mechanistic reading consistent with the
+RoPE-decay and salience-at-edges account in the survey
+literature~\citep{huang2023survey,liu2024lost}.
+
+\para{A revealing error mode.} Inspecting raw outputs shows that at length, models stop
+\emph{enumerating} and start \emph{estimating from surface cues}. For the total count they
+frequently report a number tracking the last order ID (\eg $\sim$6120 at $n=5{,}120$, \ie
+last-ID${}+1$) rather than the true count, mishandling the ID offset. The shift from
+exact computation to heuristic estimation is itself a generalizable finding: length does
+not merely add noise to a correct procedure, it triggers a switch to a different, cheaper
+procedure.
+
+\para{Relation to prior work.} Our stable per-claim fabrication alongside growing omission
+echoes \citet{belem2024single} (rate flat, recall down); the intensifying middle-curse and
+its shift toward end-failure at extreme length echo \citet{ravaut2023context} and
+\citet{veseli2025positional}; and our central methodological move---synthetic exact ground
+truth---is the de-confounding that \citet{kim2024fables} and \citet{ravaut2023context} call
+for but no surveyed paper executes. We add the missing piece: a \emph{tested}, not asserted,
+beyond-human extrapolation result.
+
+\para{Limitations.} (1) \textbf{Synthetic $\neq$ natural prose.} Structured order records
+are clean ``data'' but not free-text documents; absolute error rates on messy prose may
+differ. The transferable claim is the \emph{trends} (which grow/stay stable, the positional
+shape), not the exact rates; a natural-document arm would require auto-raters and reintroduce
+the confound we deliberately avoided. (2) \textbf{Counting magnitude confound.} The
+sequential-ID design lets models estimate the count from IDs, so the \emph{magnitude} of
+\texttt{total\_orders} is partly an artifact of our IDs; we mitigate by relying on
+\texttt{count\_returned} (which cannot be read off the ID sequence) and \texttt{sum} for the
+counting/aggregation claim, and both grow cleanly, but a follow-up should randomize or remove
+IDs. (3) \textbf{Length axis.} We swept absolute length (records$\to$tokens), the most
+decision-relevant axis, but did not separately vary the number of documents or relative
+length \Lrel; since positional effects depend on \Lrel~\citep{veseli2025positional}, our
+extreme-length end-degradation should be read as \Lrel-dependent. (4) \textbf{Determinism.}
+Temperature 0 still leaves small run-to-run variation (notably for sum, std $0.04$); we
+bound but do not average it. (5) \textbf{Coverage.} \gptfull (cost) and \claude (context)
+were not run at $5{,}120$, so the largest beyond-human point rests on the two 1M-context
+models, and CIs on binary metrics are $\pm\sim$0.1 at $16$--$30$ documents per cell.
+
+\para{Broader implications.} The practical message is a usage rule: trust long-context LLM
+summaries for ``what distinct things are here / is $X$ absent'' questions, but distrust
+``how many / total / list all / which is the max'' at length unless using a frontier model
+or external tools. The methodological message is sharper and aimed at the field: a metric
+validated on short, human-checkable inputs can be badly wrong at length, and the error is
+not random but systematically optimistic---a predicted $0\%$ can hide an observed $76\%$.
+Any deployment that validates on what it can check and assumes the result extrapolates is
+exposed to exactly this failure.

@@ -1,0 +1,35 @@
+{
+  "model": "gpt-4.1-mini",
+  "n": 640,
+  "K": 10,
+  "sum_relerr": {
+    "mean": 0.23094138030609299,
+    "std": 0.04051423417310174,
+    "min": 0.17990181923187987,
+    "max": 0.27736066993935893
+  },
+  "count_returned_exact": {
+    "mean": 0.0,
+    "std": 0.0,
+    "min": 0.0,
+    "max": 0.0
+  },
+  "top_exact": {
+    "mean": 1.0,
+    "std": 0.0,
+    "min": 1.0,
+    "max": 1.0
+  },
+  "flag_recall": {
+    "mean": 0.75,
+    "std": 0.0,
+    "min": 0.75,
+    "max": 0.75
+  },
+  "regions_recall": {
+    "mean": 1.0,
+    "std": 0.0,
+    "min": 1.0,
+    "max": 1.0
+  }
+}

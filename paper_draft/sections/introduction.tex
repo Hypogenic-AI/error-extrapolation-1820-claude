@@ -1,0 +1,76 @@
+\section{Introduction}
+\label{sec:intro}
+
+LLMs already do at least one thing better than most humans: ingest a huge pile of data
+and summarize aspects of it. Operators feed them logs, transaction tables, document
+dumps, and sensor records that no person would read end to end, and then act on the
+summary. The whole point of doing so is that the input is too large to check---which
+means the user is trusting a number or a list they cannot verify.
+
+\para{Why this matters.} If we are going to rely on long-context summaries where no human
+can audit them, we need a per-error-type ``scaling map'': which summary fields stay
+reliable as the input grows, and which silently fail. A count that is right on a
+twenty-record log and a count that is right on a five-thousand-record log are very
+different guarantees, and the gap between them is exactly the regime where the summary is
+most useful and least checkable. The deeper question is one of scalable oversight: if we
+measure how an error behaves on inputs short enough to verify, can we trust that trend to
+\emph{extrapolate} into the regime where we cannot?
+
+\para{The gap.} The literature does not answer this. Existing work either fixes a single
+length band~\citep{kim2024fables} or sweeps one length axis for one
+metric~\citep{ravaut2023context,huang2021efficient}, but no study sweeps a single,
+controlled length axis while decomposing the trajectory of each \emph{error type}
+separately. More importantly, the beyond-human persistence question is \emph{asserted but
+never tested}: papers note that humans cannot verify summaries at length, and then
+quietly switch to automatic raters~\citep{kim2024fables,cream2024}---raters whose own
+positional bias confounds the very length trend being measured~\citep{ravaut2023context}.
+Measuring how error scales with length using a rater that itself gets worse with length
+is circular.
+
+\para{Our approach.} We sidestep the rater confound entirely. We build \orderlog, a
+synthetic data-summarization task with fully programmatic ground truth: ``order-log''
+documents of controlled length whose answer to every summary query is computed exactly
+from the generated records, at \emph{any} length, including lengths no human could verify
+by hand (see \figref{fig:error_vs_length}). There is no auto-rater and no human in the
+scoring loop, so error can be measured exactly far beyond human reach. Outputs are kept
+deliberately bounded (counts, a few names and IDs) so that input-length effects are not
+confounded by output length. We query seven error types---counting, filtered counting,
+aggregation, extremum retrieval, multi-needle retrieval, plus two controls
+(bounded-set recall and empty-set fabrication)---and sweep document length over eight
+log-spaced points from $20$ to $5{,}120$ records ($\sim$1k to 206k tokens) across four
+LLMs, for $704$ documents in total.
+
+\para{What we find.} Error-versus-length is heterogeneous, not a single law. Bounded-set
+recall and empty-set fabrication are flat (slope $\approx 0$, $p_{\text{Holm}}=1.0$) for
+\emph{all four} models, while aggregation, counting, omission, and needle retrieval grow.
+The same error type's slope shrinks as the model gets stronger---extremum retrieval falls
+from $+0.103$ per doubling for \gptmini to a flat $+0.007$ for \claude. Most importantly,
+the growing trends \emph{accelerate} in the beyond-human band: a fit on the human-checkable
+inputs ($\leq 80$ records) systematically under-predicts true error for weaker models.
+\gptmini makes \emph{zero} counting error across the entire verifiable band, so the
+extrapolation predicts $\sim$0---yet at $2{,}560$ records its counting error is $76\%$. The
+failure is completely invisible to anyone who validated only on inputs they could check. The
+frontier model \claude, by contrast, extrapolates gracefully, showing that ``trends persist
+into the beyond-human regime'' is itself model-dependent.
+
+\para{Contributions.}
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=0pt]
+    \item We propose \orderlog, a synthetic summarization benchmark with exact
+    programmatic ground truth at arbitrary length, which removes the auto-rater
+    length/position confound that the literature flags but never controls.
+    \item We conduct a controlled single-axis length sweep ($20\to5{,}120$ records,
+    $704$ documents, four LLMs) that decomposes \emph{per-error-type} scaling and
+    classifies each error as growing or stable with corrected statistics.
+    \item We provide the first \emph{tested} (not asserted) beyond-human extrapolation
+    result: fitting on the verifiable band and showing growing errors accelerate
+    super-linearly, so short-input validation gives a false sense of safety---\eg
+    a predicted $0\%$ versus an observed $76\%$ counting error.
+    \item We complement these trends with a de-confounded positional analysis showing
+    a lost-in-the-middle effect that intensifies with length, and a scale ablation
+    showing frontier capability buys both robustness and predictability.
+\end{itemize}
+
+The rest of the paper reviews related work (\secref{sec:related}), details \orderlog and
+our statistics (\secref{sec:method}), presents the scaling, extrapolation, and positional
+results (\secref{sec:results}), and discusses interpretation and limitations
+(\secref{sec:discussion}).

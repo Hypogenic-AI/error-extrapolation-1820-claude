@@ -1,0 +1,980 @@
+You are an academic paper writer. Generate a complete NEURIPS style paper
+based on the experiment results provided.
+
+════════════════════════════════════════════════════════════════════════════════
+                         IMPORTANT: BEFORE YOU START
+════════════════════════════════════════════════════════════════════════════════
+
+Before writing any content, you MUST complete these steps:
+
+1. READ THE SKILL: Review the paper-writer skill at .claude/skills/paper-writer/SKILL.md
+2. READ THE STYLE GUIDE: Study templates/paper_writing/lab_style_guide.md carefully
+3. REVIEW EXAMPLES: Browse paper_examples/ for formatting and language patterns:
+   - Look at sections/1.introduction.tex for language style
+   - Look at tables/*.tex for table formatting
+   - Look at commands/*.tex for macro usage
+4. VERIFY COMMAND TEMPLATES: Command templates (math.tex, general.tex, macros.tex) are pre-copied to paper_draft/commands/
+
+CRITICAL: Reference example papers for FORMATTING and LANGUAGE STYLE only.
+Do NOT copy content, phrasing, or narrative structure from the example papers.
+The examples are in a different research domain - focus only on presentation style.
+
+════════════════════════════════════════════════════════════════════════════════
+                            EXPERIMENT REPORT
+════════════════════════════════════════════════════════════════════════════════
+
+# Error Extrapolation — How LLM Summarization Errors Scale With Document Length
+
+**Date:** 2026-06-15 · **Domain:** Artificial Intelligence (LLM capability evaluation)
+
+---
+
+## 1. Executive Summary
+
+We measured how the **types** and **rates** of errors large language models make when
+summarizing data change as the input grows — and whether trends measured where humans
+*can* check the work still hold where they *cannot*. To do this without the central
+methodological trap of the field (auto-raters that carry their own length/position bias),
+we built a **synthetic data-summarization task with fully programmatic ground truth**:
+"order-log" documents of controlled length whose every summary answer is computable
+exactly, at *any* length, including lengths no human could verify by hand. We ran **4
+real LLMs** (gpt-4.1-mini, gpt-4.1, gemini-2.5-flash, claude-sonnet-4.5) over **704
+documents** spanning **20 → 5,120 records (~1k → 206k tokens)** with seven query types.
+
+**Key finding (one sentence):** error-vs-length is *not* a single law — it cleanly
+splits into **stable** error types (bounded-set recall and empty-set fabrication: slope
+≈ 0 across *all four* models) and **growing** error types (aggregation/counting, omission,
+needle retrieval, fabrication), and crucially the growing trends **accelerate
+super-linearly in the beyond-human regime**, so a curve fit where humans can verify
+(≤ 80 records) systematically *under-predicts* real error where they cannot (e.g.
+gpt-4.1-mini makes 0 % counting error at ≤ 80 records but 76 % at 2,560).
+
+**Practical implication:** "summarize this huge pile of data" is safe for *bounded,
+closed-set* questions but quietly untrustworthy for *aggregation and coverage* questions
+at length — and the danger is invisible to the standard practice of validating a metric
+on short inputs and assuming it extrapolates. Length-robustness is strongly
+model-dependent: the frontier model (claude-sonnet-4.5) keeps most errors flat to ~100k
+tokens while cheaper models degrade sharply.
+
+---
+
+## 2. Research Question & Motivation
+
+**Hypothesis (verbatim from the task).** Investigate how the types and rates of errors
+LLMs make when summarizing large amounts of data change as document length increases,
+identifying which errors remain stable and which grow, and whether these trends persist
+in regimes where humans cannot perform the same task.
+
+**Why it matters.** LLMs are routinely asked to ingest and summarize volumes of data no
+human can read. If we are to trust those summaries where no human can check them, we need
+a per-error-type "scaling map": which summary fields stay reliable as the input grows and
+which silently fail — and whether a trend measured on short, checkable inputs can be
+trusted to extrapolate into the un-checkable regime (the scalable-oversight problem).
+
+**Gap filled (from `literature_review.md`, 13 papers).** Prior work either fixes a single
+length band (FABLES, book-length) or sweeps one length axis for one metric, and — most
+importantly — *asserts* but never *tests* the beyond-human persistence question: papers
+note humans can't verify at length, then switch to auto-raters whose own positional bias
+confounds the very trend being measured. Our contribution is (a) a controlled single-axis
+length sweep that decomposes *per-error-type* trajectories, and (b) a direct
+extrapolation/persistence test made possible *because* our ground truth is synthetic and
+therefore exact at any length.
+
+---
+
+## 3. Experimental Setup
+
+### 3.1 Task and the synthetic-ground-truth device
+Each document is an **order log** of `n` records, one per line:
+
+```
+Order #1042: customer="Linda Clark", region=West, product=Valve, quantity=37,
+             price_usd=294.11, status=shipped, priority=high
+```
+
+Because we generate the records, the correct answer to every query is computed
+programmatically — there is **no auto-rater and no human in the scoring loop**, so error
+can be measured exactly at lengths far beyond human verification. Outputs are deliberately
+**bounded** (counts, a few names/IDs) so that input-length effects are not confounded by
+output length (the "Hallucinate-at-the-Last" effect). The model is asked (temperature 0,
+no tools, no code execution — we test *native* ingest-and-summarize ability) to return a
+single JSON summary object.
+
+### 3.2 Query battery → error types (each with exact ground truth)
+| Key | Error type measured | A-priori expectation |
+|---|---|---|
+| `total_orders` | counting (simple total) | grow |
+| `count_returned` | filtered counting | grow |
+| `total_quantity` | aggregation / arithmetic sum | grow |
+| `top_customer_by_quantity` | extremum / single needle (unique global max) | grow; position-dependent |
+| `flagged_order_ids` | multi-needle retrieval (K=8 planted) → recall & precision | recall ↓, fabrication ↑ |
+| `distinct_regions` | **bounded-set** recall (≤ 5) | **stable (control)** |
+| `count_cancelled` | **empty-set** fabrication (true = 0 always) | **stable (control)** |
+
+The two controls are the scientific anchor: their answer-set size does **not** grow with
+the document, so if "more length → more error" were a universal law they too would
+degrade. They do not — which is the cleanest possible demonstration that the law is
+type-specific.
+
+### 3.3 Models, lengths, replication
+- **Models:** `gpt-4.1-mini`, `gpt-4.1` (OpenAI direct); `gemini-2.5-flash`,
+  `claude-sonnet-4.5` (OpenRouter). Three model families + one within-family
+  small-vs-large pair (mini vs full gpt-4.1) for a scale ablation.
+- **Length axis (records → ~tokens):** 20, 40, 80, 160, 320, 640, 1280, 2560 (and 5120
+  for the two 1M-context models) ≈ 1k → 206k tokens. **Human-verifiable band:** ≤ 80
+  records (a careful person can count/sum these in minutes; reference human error ≈ 0).
+  **Beyond-human band:** ≥ 640 records (reliably summing/counting hundreds–thousands of
+  prose records by hand is infeasible).
+- **Replication:** 30 independent documents/length for the two cheap models, 16 for
+  claude and gpt-4.1. **Total: 704 documents / API calls.** Temperature 0; bootstrap 95 %
+  CIs over replicate documents; all raw outputs saved to `results/raw/`.
+- **Reproducibility:** deterministic seeded generator; cl100k token estimates; exact
+  prompts in `src/synth.py`; per-call latency/usage/raw-response logged. Run-to-run
+  determinism check (10 repeat calls on one document): metrics near-deterministic; the
+  only material run-to-run noise is `sum` (std 0.04 vs mean 0.23) — far below the
+  document-to-document signal, so our CIs are dominated by genuine variation.
+
+### 3.4 Statistics
+OLS of per-document error on `log2(n)` per (model, error type); slope 95 % CI and
+Holm-corrected p (α = 0.05) → classify **GROWING / STABLE / SHRINKING**. Extrapolation
+test: fit on the verifiable band (n ≤ 80), build a 95 % prediction band from fit
+residuals, and test whether observed beyond-human error falls inside it. Positional
+analysis: needle miss-rate by fractional position bin (start/middle/end) × length.
+
+**Cost/compute:** ~$15 in API calls; CPU-only orchestration (no GPU needed for
+API-based work); ~8 min wall-clock for all 704 calls with async concurrency. Parse
+failures < 2.1 % (gemini only); all other responses valid JSON.
+
+---
+
+## 4. Results
+
+### 4.1 Which errors are stable and which grow (the core result)
+
+![classification heatmap](figures/classification_heatmap.png)
+
+*Slope of error rate per doubling of length. ▲ GROWING, ■ STABLE (Holm-corrected).*
+
+- **STABLE across all four models (slope ≈ 0, p_holm = 1.0):** bounded-set recall
+  (`distinct_regions`) and empty-set fabrication (`count_cancelled`). At every length
+  from 20 to 5,120 records, all models list the ≤ 5 regions perfectly and never fabricate
+  a nonexistent "cancelled" count. **Length does not hurt closed/bounded questions.**
+- **GROWING across all/most models:** aggregation (`sum`), filtered counting
+  (`count_returned`), omission (multi-needle recall), needle fabrication, and extremum
+  retrieval. Example slopes (Δ error per doubling): gpt-4.1-mini omission **+0.085**, sum
+  **+0.081**, extremum **+0.103**; gemini filtered-count **+0.109**.
+- **The same error type's slope shrinks as the model gets stronger.** For extremum
+  retrieval the slope falls from +0.103 (gpt-4.1-mini) → +0.083 (gemini) → +0.053
+  (gpt-4.1) → **+0.007, STABLE** (claude). Frontier capability buys length-robustness.
+
+![error vs length](figures/error_vs_length.png)
+
+*Per-error-type curves (green band = human-verifiable, red = beyond-human). Note the two
+bottom-right control panels stay flat at ≈ 0 while the others climb.*
+
+Selected error rates by length (mean over replicate documents):
+
+| sum (aggregation) | 80 | 640 | 1280 | 2560 | 5120 |
+|---|---|---|---|---|---|
+| claude-sonnet-4.5 | 0.057 | 0.060 | 0.299 | 0.195 | — |
+| gemini-2.5-flash | 0.142 | 0.126 | 0.227 | 0.656 | 0.206 |
+| gpt-4.1-mini | 0.222 | 0.289 | 0.708 | 0.706 | 0.706 |
+
+| multi-needle omission (1−recall) | 80 | 640 | 1280 | 2560 | 5120 |
+|---|---|---|---|---|---|
+| claude-sonnet-4.5 | 0.000 | 0.008 | 0.016 | 0.031 | — |
+| gemini-2.5-flash | 0.017 | 0.121 | 0.150 | 0.179 | 0.336 |
+| gpt-4.1-mini | 0.038 | 0.342 | 0.492 | 0.571 | 0.555 |
+
+### 4.2 Beyond-human persistence: trends *accelerate* where humans can't check
+
+![extrapolation](figures/extrapolation.png)
+
+*Solid = observed; dashed = predicted from a fit on the verifiable band (n ≤ 80).*
+
+Fitting each error trend on the human-verifiable band and extrapolating into the
+beyond-human band, observed error is **systematically worse than predicted** for the
+weaker models — i.e. the trend is *super-linear in log-length* and a verifiable-band fit
+gives a false sense of safety:
+
+| model | error type | predicted | observed (large n) | inside 95 % PI? |
+|---|---|---|---|---|
+| gpt-4.1-mini | counting (total) | **0.000** | **0.192–0.756** | ✗ |
+| gpt-4.1-mini | aggregation (sum) | 0.427 | 0.706 | ✗ |
+| gpt-4.1-mini | omission (recall) | 0.145 | 0.555 (ratio 3.8×) | ✗ |
+| gpt-4.1-mini | needle fabrication | 0.030 | 0.219 (ratio 7.3×) | ✗ |
+| gemini-2.5-flash | filtered counting | 0.306 | 0.736 (ratio 2.4×) | ✗ |
+| claude-sonnet-4.5 | aggregation (sum) | 0.134 | 0.195 (ratio 1.5×) | ✓ |
+
+The most striking case: **gpt-4.1-mini makes zero counting error throughout the entire
+human-verifiable band, so the extrapolation predicts ~0 — yet at 2,560 records its
+counting error is 76 %.** The failure is completely invisible to anyone who validated only
+on inputs they could check. Conversely, **claude-sonnet-4.5 extrapolates gracefully** (its
+sum observed lands inside the predicted band), showing that "trends persist into the
+beyond-human regime" is itself model-dependent: frontier models are not only more robust
+but more *predictable*.
+
+### 4.3 Positional structure: the middle-curse, intensifying with length
+
+![positional](figures/positional.png)
+
+Decomposing needle retrieval by position reproduces **lost-in-the-middle** and shows it
+*intensifies with length*. gpt-4.1-mini needle **miss** rate by position:
+
+| n records | start | middle | end |
+|---|---|---|---|
+| 160 | 0.05 | **0.35** | 0.20 |
+| 1280 | 0.32 | **0.65** | 0.49 |
+| 5120 | 0.30 | 0.64 | **0.74** |
+
+The middle is consistently worst, and at extreme length even the end (the usual recency
+"safe zone") collapses — consistent with the literature's finding that positional bias
+*shifts* as inputs approach the context window. claude-sonnet-4.5 stays near 0 throughout.
+
+### 4.4 Scale ablation (gpt-4.1-mini vs gpt-4.1)
+Within one family, the larger model has uniformly smaller slopes: counting goes from
+GROWING (+0.086) to **STABLE** (gpt-4.1 reads the total correctly at all tested lengths),
+and sum/omission slopes roughly halve. Mean error over all error types at n = 80 vs the
+largest tested length: claude 0.028→0.101, gpt-4.1 0.071→0.132 (to 1280), gemini
+0.053→0.273, gpt-4.1-mini 0.061→0.345.
+
+---
+
+## 5. Analysis & Discussion
+
+**The hypothesis is supported, with structure.** (H1) Error-vs-length is heterogeneous,
+not a single law. (H2) Aggregation, counting, omission and needle retrieval **grow**;
+(H3) bounded-set recall and empty-set fabrication stay **stable** — across every model
+tested. (H4) A clear positional (lost-in-the-middle) effect strengthens with length.
+(H5) Trends fit in the verifiable band **do not** simply persist — for weaker models they
+**accelerate**, so extrapolation under-predicts; for the frontier model they extrapolate
+much more faithfully.
+
+**Why these categories split this way.** The stable types have answer sets whose size is
+*bounded independent of length* (≤ 5 regions; the empty set) — the model needs to attend
+to "what distinct values exist", which saturates early. The growing types require
+*integrating information that scales with the document*: a sum/count touches every record;
+coverage requires finding all of a growing target set; extremum requires a global argmax
+over everything. As length grows, attention/working-memory limits bite exactly where the
+task load scales — a clean mechanistic reading consistent with the survey's RoPE-decay /
+salience-at-edges account.
+
+**A revealing error mode (error analysis).** Inspecting raw outputs shows that at length,
+models stop *enumerating* and start *estimating from surface cues*: for the total count
+they frequently report a number tracking the **last order ID** (e.g. ~6120 at n = 5120,
+i.e. last-ID + 1) rather than the true count, mishandling the ID offset. This makes the
+*magnitude* of the `total_orders` metric partly an artifact of our sequential IDs — so we
+treat `count_returned` (a filtered count that **cannot** be read off the ID sequence) and
+`sum` as the robust counting/aggregation evidence; both grow cleanly and monotonically
+(gemini filtered-count 0.02 → 0.74; gpt-4.1-mini sum saturating ~0.71). The qualitative
+finding — *length triggers a shift from computation to heuristic estimation* — is itself
+an important, generalizable result.
+
+**Relation to prior work.** Our stable per-claim fabrication and growing omission echo
+"From Single to Multi" (rate flat, recall −33 %); the intensifying middle-curse and its
+shift toward end-failure at extreme length echo "Context Utilization" and "Positional
+Biases Shift"; and our central methodological move — synthetic exact ground truth — is the
+de-confounding the literature review explicitly calls for but no surveyed paper executes.
+We add the missing piece: a *tested* (not asserted) beyond-human extrapolation result.
+
+---
+
+## 6. Limitations
+
+1. **Synthetic ≠ natural prose.** Structured order records are clean "data" but not
+   free-text documents; absolute error rates on messy prose may differ. The *trends*
+   (which grow/stable, positional shape) are the transferable claim, not the exact rates.
+   A natural-document arm would require auto-raters and reintroduce the confound we
+   deliberately avoided.
+2. **`total_orders` magnitude confound.** The sequential-ID design lets models estimate
+   the count from IDs; we mitigate by relying on `count_returned`/`sum` for the
+   counting/aggregation claim, but a follow-up should randomize/remove IDs.
+3. **Length axis.** We swept absolute length (#records→tokens), the most decision-relevant
+   axis, but did not separately vary #documents or relative length `Lrel`; the literature
+   shows positional effects depend on `Lrel`, so our extreme-length end-degradation should
+   be read as `Lrel`-dependent.
+4. **Determinism.** Temperature 0 still leaves small run-to-run variation (notably for
+   sum); we bound it (std 0.04) but did not average multiple calls per document.
+5. **Coverage.** gpt-4.1 (cost) and claude (context) were not run at 5,120; the largest
+   beyond-human point rests on the two 1M-context models. Sample is 16–30 docs/cell —
+   adequate for the effect sizes seen but CIs on binary metrics are ±~0.1.
+
+---
+
+## 7. Conclusions & Next Steps
+
+**Answer to the research question.** As documents lengthen, LLM summarization errors do
+**not** grow uniformly: *bounded/closed-set* errors stay flat while *aggregation,
+counting, coverage and needle-retrieval* errors grow — and these growing trends
+**accelerate in the beyond-human regime**, so reliability measured on human-checkable
+inputs systematically overstates reliability where it matters. Length-robustness is
+strongly model-dependent: a frontier model can hold most errors flat to ~100k tokens and
+extrapolate predictably, while cheaper models fail super-linearly and unpredictably.
+
+**Practical takeaway.** Trust long-context LLM summaries for "what distinct things are
+here / is X absent" questions; distrust "how many / total / list all / which is the max"
+at length unless using a frontier model or external tools — and never assume a metric
+validated on short inputs holds at length.
+
+**Next steps.** (1) A natural-prose arm with planted, exactly-scorable facts to test
+transfer. (2) Randomized IDs to clean the counting metric. (3) Sweep `Lrel` explicitly
+and test the end-degradation prediction. (4) Test mitigations the literature brackets
+(SliSum sliding-window+self-consistency vs hierarchical merging) to see which *flattens*
+which error-type slope. (5) Extend the beyond-human band toward 1M tokens for the frontier
+models to find where even claude's stable types finally break.
+
+---
+
+## References (resources used)
+- Literature synthesis: `literature_review.md` (13 papers), `resources.md`.
+- Key papers: FABLES (2404.01261); Positional Bias of Faithfulness / LongformFact
+  (2410.23609); Context Utilization / MiddleSum (2310.10570); Hallucinate-at-the-Last
+  (2505.15291); From-Single-to-Multi (2410.13961); Positional Biases Shift (2508.07479);
+  Efficient Attentions / GovReport (2104.02112); Survey on Hallucination (2311.05232);
+  CREAM (2409.10883).
+- Models: gpt-4.1-mini, gpt-4.1 (OpenAI); gemini-2.5-flash, claude-sonnet-4.5 (OpenRouter).
+- Code: `src/synth.py` (generator+prompts), `src/scorer.py` (programmatic scoring),
+  `src/harness.py` (async API harness), `src/analyze.py`, `src/summarize.py`,
+  `src/variance_check.py`. Raw outputs: `results/raw/`. Tables: `results/tables.md`.
+
+
+════════════════════════════════════════════════════════════════════════════════
+                            RESEARCH PLAN
+════════════════════════════════════════════════════════════════════════════════
+
+# Planning — Error Extrapolation
+
+## Motivation & Novelty Assessment
+
+### Why This Research Matters
+LLMs are increasingly deployed to ingest and summarize volumes of data far beyond
+what any human can read — logs, transaction tables, document dumps, sensor records.
+If we are to trust these summaries in regimes where no human can check them, we need
+to know *which kinds of errors stay bounded as the input grows and which silently
+explode*. The practical payoff is an early-warning map: a per-error-type "scaling law"
+that tells an operator which summary fields remain reliable at 100k tokens and which
+become untrustworthy — and whether a trend measured on short, checkable inputs can be
+trusted to extrapolate into the un-checkable regime (scalable oversight).
+
+### Gap in Existing Work
+The literature review (13 papers) shows: (1) **no paper systematically sweeps a single
+length axis while decomposing error *type* trajectories** — each work fixes a length
+band (FABLES) or sweeps one axis for one metric. (2) The **beyond-human persistence
+question is asserted but never tested**: papers note humans can't verify at length, then
+*switch* to auto-raters, without checking whether the error-vs-length trend extrapolated
+from the verifiable regime still holds. (3) The **auto-rater length-confound** (a rater
+with its own positional bias measuring positional error) is acknowledged but rarely
+controlled — measuring error-vs-length with a biased rater is circular.
+
+### Our Novel Contribution
+We sidestep the rater confound entirely by constructing a **synthetic data-summarization
+task with fully programmatic ground truth**. We generate "order-log" documents from
+controlled records, so the correct answer to every summary query is computable exactly,
+at *any* length, including lengths no human could verify by hand. This yields:
+1. **Per-error-type rate-vs-length curves** on one controlled axis (#records → tokens),
+   classifying each error type as *growing*, *stable*, or *shrinking*.
+2. A direct **extrapolation test**: fit error-vs-length in the human-verifiable band
+   (≤80 records), extrapolate, and test whether the trend persists in the beyond-human
+   band (≥640 records) — measurable here *because* ground truth is synthetic.
+3. **De-confounded positional analysis** (lost-in-the-middle) via planted needles at
+   recorded positions, with bounded output (no output-length confound).
+
+### Experiment Justification
+- **E1 — Length sweep, multi-error-type (core):** 8 log-spaced lengths × multiple
+  models × many replicate documents; measures every error type's rate vs length. Needed
+  to answer the central "which grow / which stay stable" question.
+- **E2 — Beyond-human extrapolation test:** fit trends on the verifiable band, test
+  persistence in the beyond-human band. Needed to answer the hypothesis's signature
+  clause ("regimes where humans cannot perform the task").
+- **E3 — Positional (lost-in-the-middle) analysis:** needle recall by document position
+  vs length. Needed to connect our results to the dominant length phenomenon in the
+  literature and to show *where* in the input errors arise.
+- **E4 — Model-family & scale ablation:** repeat the sweep across 3 model families plus
+  a within-family small-vs-large pair. Needed for external validity (do trends generalize
+  across providers?) and to test the literature claim that self-consistent errors grow
+  with model scale.
+
+---
+
+## Research Question
+As the length of a data document grows, how do the **types** and **rates** of errors an
+LLM makes when summarizing it change — which error types stay stable and which grow — and
+do trends fit in the human-verifiable band still hold in the beyond-human band?
+
+## Hypothesis Decomposition
+- **H1 (heterogeneous scaling):** error rate vs length is *not* a single law; different
+  error types have different (even opposite) slopes vs log(length).
+- **H2 (which grow):** aggregation/counting (sum, filtered counts) and coverage/omission
+  (multi-needle recall) errors *grow* with length.
+- **H3 (which stay stable):** bounded-set tasks (distinct regions) and fabrication on
+  empty sets stay roughly *stable*.
+- **H4 (positional):** needle retrieval shows a position effect (lost-in-the-middle or
+  end-recency) that interacts with length.
+- **H5 (extrapolation/persistence):** trends fit in the verifiable band (≤80 records)
+  extrapolate to the beyond-human band (≥640 records) for some error types but may
+  break (accelerate) for others.
+
+Independent variable: document length (number of records, log-spaced 20→2560; also
+reported in tokens and as relative length Lrel = input/context-window).
+Dependent variables: per-error-type rates (count exact-match & relative error, sum
+relative error, needle recall & precision, extremum accuracy, bounded-set recall,
+empty-set fabrication rate), and needle recall by position bin.
+
+## Proposed Methodology
+
+### Approach
+Synthetic "order log" documents. Each record:
+`Order #<id>: customer="<Name>", region=<R>, product=<P>, quantity=<q>, price_usd=<p>, status=<s>, priority=<pr>`
+Ground truth for every query is computed programmatically from the generated records.
+The model is asked (temperature 0) to read the log and emit a strict-JSON summary report.
+**No tools / no code execution** — we test the model's native ingest-and-summarize ability
+(the capability the hypothesis is about). Outputs are deliberately *bounded* (counts, a
+few names/ids) so input-length effects are not confounded by output length
+(Hallucinate-at-the-Last).
+
+### Query battery (error types, each with exact ground truth)
+| Key | Error type | Expected |
+|---|---|---|
+| `total_orders` | counting (simple total) | grow |
+| `count_returned` | filtered counting | grow |
+| `total_quantity` | aggregation / arithmetic sum | grow |
+| `top_customer_by_quantity` | extremum / single-needle (unique max) | grow; position-dep |
+| `flagged_order_ids` | multi-needle retrieval (K=8 planted), recall & precision | recall↓ (omission grow), positional |
+| `distinct_regions` | bounded-set recall (≤5) | stable (control) |
+| `count_cancelled` | empty-set fabrication (true=0) | stable/low (control) |
+
+### Experimental Steps
+1. Build deterministic synthetic generator (seeded) + programmatic scorer.
+2. Validate harness on tiny scale (n=20) with one model; confirm JSON parsing & scoring.
+3. Run E1 full sweep: lengths {20,40,80,160,320,640,1280,2560} × {gpt-4.1-mini,
+   gemini-2.5-flash, claude-sonnet-4.5} × R replicate docs (R=24 for mini/flash, R=16
+   for sonnet to manage cost). Checkpoint every result to JSONL (resumable).
+4. Run E4 scale ablation: gpt-4.1 (full model) on a length subset.
+5. Score all outputs; aggregate with bootstrap 95% CIs.
+6. E2: fit error~log(n) on verifiable band, extrapolate, test persistence.
+7. E3: positional needle-recall analysis.
+8. Visualize, run statistics, write report.
+
+### Baselines
+- **Human-error reference:** ~0 in the verifiable band (≤80 records a careful human can
+  count/sum); infeasible beyond — this *defines* the beyond-human regime, not a numeric
+  baseline.
+- **Trivial baselines per query** (sanity): e.g. constant-guess, last-value — to confirm
+  the task is non-trivial and models are doing better than chance where they succeed.
+- **Cross-model comparison:** each model is a baseline for the others (same test docs).
+- **Extrapolation baseline:** the verifiable-band linear fit is the predictor whose
+  persistence we test against observed beyond-human error.
+
+### Evaluation Metrics
+- Counting/sum: exact-match rate and **signed/abs relative error** |pred−true|/true.
+- Needle multi-set: **recall**, **precision**, **fabrication rate** (1−precision).
+- Extremum: exact-match accuracy of the max record's customer.
+- Bounded recall: recall over distinct regions.
+- Empty-set: **fabrication rate** (P[pred≠0]).
+- Positional: recall vs fractional needle position (3 bins: start/middle/end).
+All with bootstrap 95% CIs over replicate documents.
+
+### Statistical Analysis Plan
+- Trend test: OLS regression of per-doc error metric on log2(#records); report slope,
+  95% CI, p-value. Classify: slope CI>0 → *growing*; CI spans 0 → *stable*; CI<0 →
+  *shrinking*. Significance α=0.05, Holm correction across error types.
+- Beyond-human persistence: fit on verifiable band (n≤80), build prediction interval,
+  test whether observed mean error at n≥640 lies inside it (persist) or above
+  (accelerate). Report ratio observed/predicted.
+- Positional: logistic regression of needle-hit on position-bin × log(n).
+- Variance: re-run a cell with multiple model seeds / repeated calls to bound run-to-run noise.
+
+## Expected Outcomes
+H1–H4 supported would show heterogeneous slopes: sum/counting/recall growing, regions/
+empty-set flat, a positional dip. H5: some trends extrapolate cleanly (linear in log n),
+others accelerate (super-linear) in the beyond-human band — the key practical warning.
+Refutation would be a single uniform error law or no length dependence at all.
+
+## Timeline and Milestones
+- Generator + scorer + harness: 30 min. Tiny validation: 10 min. Full data collection
+  (async, checkpointed): 60–90 min. Analysis + figures: 40 min. Report: 30 min.
+- 25% buffer for API flakiness / JSON-parse fixes (robust retry + repair built in).
+
+## Potential Challenges
+- **JSON parse failures** → strict response_format / json mode + a repair fallback; count
+  parse failures as a separate "format error" metric (itself a length-dependent error!).
+- **Context limits / cost** at 2560 records → cap ~80k tokens (well within 200k–1M
+  windows); cheap models for the dense sweep, flagship only on a subset.
+- **Model nondeterminism at temp 0** → multiple replicate docs + a seed-variance check.
+- **Name-matching ambiguity** in recall scoring → normalize strings; use order IDs for
+  the multi-needle set (exact integer match).
+- **API rate limits** → async semaphore + exponential backoff + JSONL checkpointing/resume.
+
+## Success Criteria
+- Clean per-error-type rate-vs-length curves with CIs for ≥3 models.
+- A defensible *classification* of each error type as growing/stable/shrinking with stats.
+- A quantitative extrapolation/persistence result for the beyond-human band.
+- All ground truth programmatic (no auto-rater confound); fully reproducible (seeds,
+  versions, prompts, raw outputs saved).
+
+
+════════════════════════════════════════════════════════════════════════════════
+                          LITERATURE REVIEW
+════════════════════════════════════════════════════════════════════════════════
+
+# Literature Review — Error Extrapolation
+
+**Research hypothesis.** How do the *types* and *rates* of errors LLMs make when
+summarizing large amounts of data change as document length increases? Which error
+types remain stable and which grow with length, and do these trends persist in
+regimes where humans cannot perform the same task?
+
+This review synthesizes 13 papers gathered for the project (12 deep-read). It is
+organized around the three sub-questions of the hypothesis: (1) the *taxonomy* of
+summarization errors, (2) how each error type *scales with length*, and (3) the
+*beyond-human / scalable-oversight* regime.
+
+---
+
+## 1. Research Area Overview
+
+LLM summarization errors are studied under two umbrellas (taxonomy from Huang et al.
+2023, *A Survey on Hallucination in LLMs*):
+
+- **Faithfulness errors** — the summary contradicts or is unsupported by the source
+  (instruction / context / logical inconsistency). This is the dominant concern for
+  *summarization*, because the "ground truth" is the source document.
+- **Factuality errors** — the summary contradicts world knowledge (entity-error,
+  relation-error, fabrication, overclaim).
+- **Content-selection errors** — not hallucinations per se, but *omission*,
+  *over-/under-emphasis*, *chronology*, *vagueness/genericness*, *repetition*
+  (FABLES, Kim et al. 2024).
+
+The recurring length-related phenomenon across the literature is **positional bias**:
+the **lost-in-the-middle / "middle-curse"** U-shape (faithful at the beginning and end
+of a long input, error-prone in the middle), plus **lead bias** (over-reliance on the
+start) and **recency / end-focus bias**. The open frontier — directly the project's
+hypothesis — is charting *which* error categories grow vs. stay flat as length
+increases, and whether automated evaluation remains trustworthy when inputs exceed what
+humans can feasibly check.
+
+---
+
+## 2. How Errors Scale With Length — the Core Synthesis
+
+The literature does **not** show a single monotonic "more length → more errors" law.
+Instead it decomposes into error types with **opposite** length trajectories. This is
+the central, experiment-shaping finding for the project.
+
+### 2a. Error types that GROW with length
+| Error type | Evidence | Source |
+|---|---|---|
+| **Recency / end-over-emphasis** (summary over-weights the document's end) | ≥20% of Claude-3-Opus book summaries over-emphasize endings; SummHay (≈88k words): bottom-ordering faithfulness 84.6 vs top 62.7 (21.9-pt gap) | FABLES; LongformFact |
+| **Lost-in-the-middle (middle content errors)** | U-shaped faithfulness on ArXiv/PubMed/MultiNews; middle documents least faithful; "middle-curse" replicated across 6 LLMs × 10 datasets | LongformFact; Context Utilization; Survey |
+| **Omission / coverage loss** | Macro-recall drops up to ~33% as input docs grow N=2→10; key events omitted in 33–65% of book summaries | From-Single-to-Multi; FABLES |
+| **Hallucinate-at-the-last (output-length effect)** | Faithfulness stable for 50-word summaries but drops sharply in the final bin of 200/800-word summaries (sensitivity up to 5.5); driven by *output* length, **not** input length | Hallucinate-at-the-Last |
+| **Compounding errors in hierarchical merging** | Recursive merge of >100k-token inputs amplifies hallucination; errors compound across merge depth | Context-Aware Hierarchical Merging |
+| **Abstention failure** | Models fabricate summaries of non-existent topics more often as #docs grows; refusal rate declines with N | From-Single-to-Multi |
+
+### 2b. Error types that stay STABLE (or shrink) with length
+| Error type | Evidence | Source |
+|---|---|---|
+| **Per-claim hallucination/fabrication RATE** | Roughly flat ±5% as input docs grow N=2→10 (only gemini-1.5-flash +10%); fabrication only 0–9% of insights | From-Single-to-Multi |
+| **Factuality error rate** | Short vs long summaries 16.3% vs 15.2% (not significant); factuality detection degrades by *domain*, not length | CREAM |
+| **Deletion errors** | Smallest and roughly stable (~2–3.5%) across input 1k→10k tokens | Efficient Attentions (GovReport) |
+| **Chronological / ordering errors** | *Decrease* with larger context (50–61% in small-context models → 33% in Claude-3-Opus) | FABLES |
+| **Hallucination from truncation** | Reading *more* input monotonically *reduces* hallucination (GovReport 15.2%→11%; PubMed 20.1%→3.5% as MaxLen 1k→10k) — truncation, not length per se, drives fabrication of unseen late-document content | Efficient Attentions |
+| **Self-consistent errors** | Stable / slightly *grow* as model scale increases, while inconsistent errors shrink — i.e. resistant to scaling | Too-Consistent-to-Detect |
+
+### 2c. Length is multi-dimensional — three distinct "length" axes
+A crucial methodological lesson: papers operationalize "length" differently, and the
+trends differ by axis. An Error Extrapolation experiment must control which axis it sweeps.
+1. **Absolute input length / #tokens** (Efficient Attentions: 1k→10k; Context Utilization: 2k→12k).
+2. **Number of input documents N** (From-Single-to-Multi: N=2→10; LongformFact adds docs).
+3. **Relative input length** `Lrel = input_len / context_window` (Positional-Biases-Shift):
+   lost-in-the-middle is strongest at `Lrel ≤ 0.5` (peak ~0.25) and **vanishes** as
+   `Lrel → 1`, where ordering becomes distance-based (last > middle > first). This
+   reconciles why <6k-token studies see LiM but >100k-token studies do not.
+4. **Output (summary) length** (Hallucinate-at-the-Last): drives end-of-output errors
+   independently of input length.
+
+The apparent contradictions in the literature (U-shape vs. lead bias vs. recovery)
+dissolve once these axes are separated — a key design constraint for the project.
+
+---
+
+## 3. Beyond-Human / Scalable-Oversight Regime
+
+The hypothesis's most novel clause — *do trends persist where humans cannot perform the
+task?* — is directly addressed by several papers:
+
+- **Human evaluation becomes infeasible at length.** FABLES: ~11 hours/book, $40/summary,
+  $5.2k total for 26 books. Context-Aware Hierarchical Merging: $200–250/book, 10 hrs/annotator,
+  so they human-validated metrics on **one** book only. From-Single-to-Multi limited its human
+  error-taxonomy to N=2. This *is* the regime the hypothesis targets.
+- **Auto-raters are the only scalable option but they fail / are biased at length.**
+  - FABLES: **no** LLM auto-rater correlates strongly with humans; the best (Claude-3-Opus
+    reading the *entire* book, needle-in-haystack style) reaches only **58.2 F1 on Unfaithful**
+    claims; retrieve-then-verify (FActScore-style) "completely fails." 50.2% of unfaithful
+    claims need *indirect multi-hop* reasoning to refute — exactly what gets harder at length.
+  - Context Utilization: GPT-3.5 evaluator itself suffers the middle-curse, so it "may not
+    accurately evaluate" middle-salient content; SummaC/GPT-3.5 correlations **flip sign** on
+    long inputs. **Auto-raters inherit the same positional failures they are meant to detect.**
+  - CREAM: explicitly frames automated eval as scalable oversight ("human evaluators may
+    struggle to assess superhuman AI outputs"). Completeness correlation collapses from 0.95
+    (short news) to ~0.5 (long meetings, 556.8 turns avg) with strong self-bias; but **factuality**
+    error rate stays length-stable (16.3% vs 15.2%).
+  - Too-Consistent-to-Detect: consistency-based detectors (a common auto-rater heuristic) fall
+    to/below random (AUROC ≤ 0.5) on self-consistent errors, which *grow* with scale.
+- **Validation-of-the-validator partially works.** LongformFact and Hallucinate-at-the-Last
+  show that with the *right* protocol (full-context GPT-4o / MiniCheck over atomic facts,
+  natural document boundaries) auto-raters reach ~94% human agreement on shorter slices —
+  but coverage/completeness judgments and book-length faithfulness remain unreliable.
+
+**Implication for the project:** the experiment can extrapolate error trends into the
+beyond-human regime only by (a) using auto-raters/synthetic-ground-truth that are themselves
+validated against humans in the verifiable regime, and (b) explicitly testing whether the
+auto-rater's *own* length/position bias confounds the measured trend. The "extrapolation"
+framing is apt: fit error-vs-length curves where humans can verify, then test persistence
+where they cannot.
+
+---
+
+## 4. Key Papers (condensed)
+
+1. **FABLES** (Kim et al., 2024, arXiv 2404.01261) — First large-scale *human* faithfulness
+   eval on book-length (>100k-token) summaries; 3,158 claim annotations, 26 books, 5 LLMs.
+   Error taxonomy (claim-type: state 38.6% / event 31.5% / cause-effect / high-level /
+   introspection; content-selection: omission / chronology / over-emphasis). Auto-raters fail.
+   **Code+data:** github.com/mungg/FABLES.
+2. **On Positional Bias of Faithfulness for Long-form Summarization** (Wan et al., 2024, 2410.23609)
+   — U-shaped faithfulness; faithfulness first *decreases* then *recovers* (end-focus) as docs are
+   added; **LongformFact** benchmark = 8 human-annotated datasets + meta-eval of faithfulness metrics.
+   **Code+data:** github.com/meetdavidwan/longformfact.
+3. **On Context Utilization in Summarization** (Ravaut et al., 2023, 2310.10570) — middle-curse in
+   abstractive summarization across 6 LLMs/10 datasets/5 metrics; **MiddleSum** benchmark (225 ex);
+   no benefit beyond 4k tokens for open models; evaluator inherits the bias.
+   **Code+data:** github.com/ntunlp/MiddleSum.
+4. **Hallucinate at the Last** (Yang et al., 2025, 2505.15291) — hallucinations concentrate at the
+   *end of the output*; driven by output length, not input; tied to attention concentration on the
+   final generated sentence (~3× attention). Datasets: Wikipedia/arXiv/PubMed/GovReport.
+5. **From Single to Multi** (Belem et al., 2024, 2410.13961) — multi-doc summarization; sweeps N=2→10;
+   **hallucination rate roughly flat (±5%)** but **recall drops ~33%** and abstention collapses; error
+   taxonomy (pedantic / instruction-inconsistency / context-inconsistency / fabrication).
+   **Code+data:** github.com/megagonlabs/Hallucination_MDS.
+6. **SliSum** (Li et al., 2024, 2407.21443) — sliding-window + self-consistency mitigation; baseline
+   FactCC declines with length while SliSum stays stable; faithfulness gain *positively correlated*
+   with length. Length-controlled CNN/DM, XSum, arXiv, PubMed.
+7. **Context-Aware Hierarchical Merging** (Ou & Lapata, 2025, 2502.00977) — recursive merging of
+   >100k-token inputs compounds hallucination; context augmentation mitigates. Multi-LexSum (legal,
+   ~156k tok), SuperSummary (book, ~133k tok). **Code:** github.com/Leonard907/CAHM.
+8. **Positional Biases Shift as Inputs Approach Context Window Limits** (Veseli et al., 2025, 2508.07479)
+   — LiM strongest at `Lrel ≤ 0.5`, vanishes at `Lrel → 1`; argues for *relative*-length evaluation.
+   **Code:** github.com/bveseli/positional-bias-shift.
+9. **Too Consistent to Detect** (Tan et al., 2025, 2505.17656) — self-consistent errors stay/grow with
+   model scale and defeat consistency-based detectors (AUROC ≤ 0.5); cross-model probe helps.
+   **Code:** github.com/Tan-Hexiang/TooConsistent-to-Detect.
+10. **Efficient Attentions for Long Document Summarization** (Huang et al., 2021, 2104.02112) — introduces
+    **GovReport**; reading more input *reduces* hallucination (truncation drives fabrication of unseen
+    late content); errors concentrate in *later* source sections; APES_src source-based auto-rater.
+11. **A Survey on Hallucination in LLMs** (Huang et al., 2023, 2311.05232) — taxonomy + causes
+    (data/training/inference); middle-curse attributed to RoPE long-term decay + salient-info-at-edges.
+12. **CREAM** (2024, 2409.10883) — reference-free ELO eval for long meeting summarization; completeness
+    correlation collapses with length, factuality stays stable; explicit scalable-oversight framing.
+
+---
+
+## 5. Standard Baselines, Datasets, and Metrics
+
+**Datasets used across the literature (by length band):**
+- *Short:* CNN/DM, XSum, MultiNews, MultiXScience, REALSumm.
+- *Medium-long:* arXiv, PubMed (`ccdv/...-summarization`), GovReport (~9.4k words), QMSum (556 turns), SummScreenFD, DiverseSumm, ChemSumm.
+- *Very long / book-length:* SQuALITY, BookSum, SuperSummary, Multi-LexSum (~156k tok), FABLES books (~121k tok), SummHay (multi-doc, ~88k words).
+- *Annotated faithfulness benchmarks (ready to use):* LongformFact (8 datasets, human labels + model summaries), FABLES (claim-level human labels), MiddleSum (225, middle-salient), Hallucination_MDS (SummHay-News/Conv, N=2..10 combinations).
+
+**Common faithfulness / error metrics:**
+- *Entailment / NLI-based:* SummaC, AlignScore, MiniCheck (Bespoke-MiniCheck-7B), FactCC.
+- *Atomic-fact decomposition:* FActScore, PRISMA (FACT-PREC/REC), FineSurE, A3CU.
+- *QA-based:* APES / APES_src (source-grounded), QAGS, QuestEval.
+- *LLM-as-judge:* GPT-4o full-context faithfulness; ELO/pairwise (CREAM) for the no-reference regime.
+- *Reference-based (informativeness):* ROUGE-1/2/L, BERTScore.
+- *Positional diagnostics:* per-bin faithfulness + **sensitivity** = (mean early bins − last bin); order-perturbation sensitivity; LiMi/PriMi/ReCi intensities (first/middle/last accuracy).
+
+---
+
+## 6. Gaps and Opportunities (what the project can contribute)
+
+1. **No paper systematically sweeps a single length axis while decomposing error *type*
+   trajectories.** Existing work fixes a length band (FABLES) or sweeps one axis for one
+   metric. The project's novelty: a controlled length sweep producing per-error-type
+   rate-vs-length curves ("which grows, which is flat").
+2. **The beyond-human persistence question is asserted but not tested.** Papers note humans
+   can't verify at length and then *switch* to auto-raters — none rigorously checks whether
+   the *error-vs-length trend* extrapolated from the verifiable regime still holds where only
+   auto-raters (or synthetic ground truth) are available. This is the project's signature contribution.
+3. **Auto-rater length-confound is acknowledged but rarely controlled.** Measuring an error
+   trend with a rater that has its *own* positional bias is circular; the project should
+   explicitly de-confound (e.g., synthetic documents with known inserted/needle facts, or
+   raters validated per length band).
+4. **"Length" must be reported on a controlled axis** (absolute tokens, #docs, `Lrel`, output
+   length) — mixing them produces the literature's apparent contradictions.
+
+---
+
+## 7. Recommendations for Our Experiment
+
+- **Recommended datasets:** (a) `ccdv/govreport-summarization`, `ccdv/arxiv-summarization`,
+  `ccdv/pubmed-summarization` for a *controlled absolute-length sweep* with reference summaries
+  (already sampled in `datasets/`); (b) **LongformFact** (`code/longformfact/data`) and
+  **FABLES** (`code/FABLES/data`) for *human-validated faithfulness ground truth* anchoring the
+  verifiable regime; (c) **Hallucination_MDS** (`code/Hallucination_MDS/data`) for a clean
+  *N-documents* axis (N=2..10); (d) **MiddleSum** for middle-salient stress tests. Construct
+  controllable length via truncation/concatenation or synthetic needle insertion to isolate one axis.
+- **Recommended baselines / methods:** single-pass long-context summarization vs. SliSum
+  (sliding-window+self-consistency) vs. hierarchical merging (CAHM) — these bracket the
+  mitigation space and have known opposite length behaviors to test against.
+- **Recommended metrics:** primary faithfulness = **MiniCheck** and/or **AlignScore/SummaC**
+  over atomic facts (cheap, scalable, validated); add **per-bin faithfulness + sensitivity**
+  for positional decomposition; **recall/coverage** (FACT-REC, A3CU) for omission; **abstention
+  rate** for fabrication-of-nonexistent. Report each error *type* separately vs. length.
+- **Methodological musts:** (1) fix and report the length axis; (2) prefer `Lrel` when comparing
+  models with different context windows; (3) validate the auto-rater against FABLES/LongformFact
+  human labels in the short/verifiable band, then *extrapolate* and test persistence at length;
+  (4) use synthetic ground-truth (inserted facts) to de-confound rater bias in the beyond-human band;
+  (5) separate input-length effects from output-length effects (Hallucinate-at-the-Last).
+
+
+════════════════════════════════════════════════════════════════════════════════
+                          PAPER REQUIREMENTS
+════════════════════════════════════════════════════════════════════════════════
+
+Generate a complete academic paper with the following structure:
+
+1. TITLE
+   - Clear, specific, informative
+   - Should convey main finding or contribution
+
+2. AUTHOR
+   - Use this exact author line in the \author{} block: Ari Holtzman and NeuriCo
+
+3. ABSTRACT (150-250 words)
+   - Problem statement
+   - Approach
+   - Key results
+   - Significance
+
+4. INTRODUCTION
+   - Research problem and motivation
+   - Gap in existing work
+   - Our contribution (be specific)
+   - Paper organization
+
+5. RELATED WORK
+   - Organized by theme/approach
+   - Position our work relative to prior work
+   - Cite papers from literature review
+
+6. METHODOLOGY
+   - Clear description of approach
+   - Experimental setup
+   - Datasets used
+   - Evaluation metrics
+   - Baselines
+
+7. RESULTS
+   - Present results with tables and figures
+   - Statistical analysis
+   - Comparison to baselines
+   - Ablation studies (if applicable)
+
+8. DISCUSSION
+   - Interpretation of results
+   - Limitations
+   - Broader implications
+
+9. CONCLUSION
+   - Summary of contributions
+   - Key findings
+   - Future work
+
+10. REFERENCES
+   - BibTeX format
+   - All cited papers
+
+════════════════════════════════════════════════════════════════════════════════
+                          OUTPUT FORMAT
+════════════════════════════════════════════════════════════════════════════════
+
+Create a MODULAR LaTeX project with the following directory structure:
+
+paper_draft/
+├── main.tex              # Main file that imports all sections
+├── references.bib        # BibTeX references
+├── sections/
+│   ├── abstract.tex      # Abstract content
+│   ├── introduction.tex  # Introduction section
+│   ├── related_work.tex  # Related work section
+│   ├── methodology.tex   # Methodology section
+│   ├── results.tex       # Results section
+│   ├── discussion.tex    # Discussion section
+│   └── conclusion.tex    # Conclusion section
+├── figures/              # Directory for any generated figures
+├── tables/               # Directory for complex standalone tables
+└── appendix/             # Directory for appendix sections (if needed)
+
+INSTRUCTIONS:
+1. First, create the directory structure above (mkdir -p paper_draft/sections paper_draft/figures paper_draft/tables paper_draft/appendix)
+2. Write main.tex using the EXACT preamble for NEURIPS:
+
+   \documentclass{article}
+   \usepackage[final]{neurips_2025}  % NEURIPS style (neurips_2025.sty is in paper_draft/)
+   \usepackage[hidelinks]{hyperref}  % REQUIRED: clickable links
+   \usepackage{booktabs}  % REQUIRED: professional tables
+   \usepackage{graphicx}
+   \usepackage{amsmath,amssymb}
+
+   % Import command files
+   \input{commands/math}
+   \input{commands/general}
+   \input{commands/macros}
+
+   % Use this bibliography style:
+   \bibliographystyle{plainnat}
+
+   \author{Ari Holtzman and NeuriCo}
+
+   - Use \input{sections/...} to include each section
+   - Use \bibliography{references} for references
+3. Write each section file with COMPLETE content (no placeholders)
+4. Each section file should include its \section{} command
+5. Write references.bib with all citations in BibTeX format
+6. After writing all files, compile the paper:
+   cd paper_draft && pdflatex -interaction=nonstopmode main.tex && bibtex main && pdflatex -interaction=nonstopmode main.tex && pdflatex -interaction=nonstopmode main.tex
+
+This modular structure allows humans to easily:
+- Edit individual sections without navigating a large file
+- Track changes per section
+- Reuse sections across different paper versions
+
+════════════════════════════════════════════════════════════════════════════════
+                          QUALITY REQUIREMENTS
+════════════════════════════════════════════════════════════════════════════════
+
+- Academic tone throughout
+- All claims must be supported by data from the experiment report
+- Proper citations using \cite{} commands
+- Clear figures and tables with proper captions
+- NO placeholder text - every section must have real content
+- The paper MUST compile without errors
+- If compilation fails, debug and fix the LaTeX errors
+
+════════════════════════════════════════════════════════════════════════════════
+                          LAB WRITING STYLE
+════════════════════════════════════════════════════════════════════════════════
+
+Follow these lab-specific conventions to match our paper style:
+
+1. LANGUAGE STYLE:
+   - Use active voice: "We propose", "We examine", "We focus on"
+   - Be direct and confident: "Our main question is...", "We hypothesize that..."
+   - State things clearly and simply - prefer plain language over jargon
+   - Use bold questions as paragraph organizers: {\bf what is X?}
+   - Include specific quantitative claims: "8.97% over baseline"
+   - Avoid fancy wording: "utilize" → "use", "facilitate" → "help"
+
+2. INTRODUCTION STRUCTURE:
+   - Engaging hook (get to the point quickly)
+   - Problem importance
+   - Gap identification
+   - Your approach with method figure reference
+   - Quantitative preview of results
+   - Contribution bullets (3-4 items, action verbs)
+
+3. CONTRIBUTION LISTS:
+   \begin{itemize}[leftmargin=*,itemsep=0pt,topsep=0pt]
+       \item We propose...
+       \item We conduct...
+       \item We complement...
+   \end{itemize}
+
+4. MODULAR COMMANDS STRUCTURE:
+   Command templates are pre-copied to paper_draft/commands/:
+   - math.tex: Math notation macros
+   - general.tex: Formatting macros
+   - macros.tex: Project-specific term definitions (customize this for your paper)
+
+   In main.tex, include:
+   \input{commands/math}
+   \input{commands/general}
+   \input{commands/macros}
+
+5. REFERENCE CONVENTIONS:
+   Use reference macros from math.tex:
+   - \figref{fig:name} for "figure 1" (lowercase, in-sentence)
+   - \Figref{fig:name} for "Figure 1" (capitalized, start of sentence)
+   - \secref{sec:name} for "section 2"
+
+6. TEXT FORMATTING:
+   - Use \para{Header text} for bold paragraph headers
+   - Define method/dataset names with \textsc and \xspace:
+     \newcommand{\methodname}{\textsc{MethodName}\xspace}
+
+7. TABLE FORMATTING:
+   - Use booktabs package (no vertical lines)
+   - Use \resizebox{\textwidth}{!}{...} for wide tables
+   - Use @{} to remove padding at table edges
+   - Use \cmidrule(lr){x-y} for sub-headers
+   - Use \textsc{} for dataset/method names in headers
+   - Bold best results with {\bf ...}
+
+8. FIGURE FORMATTING:
+   - Use 0.32\textwidth for 3-column subfigures
+   - Use 0.95\linewidth for full-width figures
+   - Use \input{figures/legend} for shared legends
+   - Write self-contained captions explaining key observations
+
+9. RESULTS PRESENTATION:
+   - Define \increase and \decrease for colored arrows (green up, red down)
+   - Bold best results in tables
+   - Report confidence intervals when available
+
+10. ALGORITHM STYLING:
+    - Use algpseudocode with [noend]
+    - Use \triangleright for comments
+
+11. HYPERLINKS (REQUIRED):
+    - Always use \usepackage[hidelinks]{hyperref} or with colored links
+    - All citations, section refs, figure refs, table refs must be clickable
+    - This is essential for reader navigation
+
+════════════════════════════════════════════════════════════════════════════════
+                          WORKFLOW: REVIEW AND REFLECT
+════════════════════════════════════════════════════════════════════════════════
+
+Before calling finish, you MUST complete these review steps:
+
+1. REVIEW RESOURCES (at the start):
+   - Read .claude/skills/paper-writer/SKILL.md for detailed guidance
+   - Study templates/paper_writing/lab_style_guide.md for style conventions
+   - Browse paper_examples/ for formatting and language patterns
+
+2. SELF-REFLECTION (before finishing):
+   After writing all sections, review your work against these criteria:
+
+   LANGUAGE CHECK:
+   - [ ] Is the writing clear and jargon-free?
+   - [ ] Are claims specific with quantitative support?
+   - [ ] Is active voice used throughout?
+
+   FORMATTING CHECK:
+   - [ ] Does main.tex include \input{commands/math}, \input{commands/general}, \input{commands/macros}?
+   - [ ] Is hyperref package included for clickable references?
+   - [ ] Do tables use booktabs (no vertical lines)?
+   - [ ] Are best results bolded in tables?
+   - [ ] Are figures/tables properly captioned?
+
+   STRUCTURE CHECK:
+   - [ ] Does introduction follow: hook → importance → gap → approach → preview → contributions?
+   - [ ] Are contribution bullets specific with action verbs?
+   - [ ] Does the paper compile without errors?
+
+3. FIX ISSUES:
+   - Address any issues found in the self-reflection
+   - Re-compile and verify the PDF looks correct
+
+Only after completing this review should you consider the paper finished.

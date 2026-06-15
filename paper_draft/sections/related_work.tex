@@ -1,0 +1,49 @@
+\section{Related Work}
+\label{sec:related}
+
+\para{Taxonomies of summarization error.} Summarization errors are usually organized into
+faithfulness errors (the summary contradicts or is unsupported by the source), factuality
+errors (the summary contradicts world knowledge), and content-selection errors such as
+omission, over-emphasis, and chronology~\citep{huang2023survey,kim2024fables}. \orderlog
+instantiates concrete, programmatically scorable members of these families---counting and
+aggregation as arithmetic faithfulness, multi-needle recall as omission, needle precision
+as fabrication, and an empty-set query as abstention failure---so that each can be tracked
+separately rather than collapsed into a single faithfulness score.
+
+\para{How errors scale with length.} The literature consistently finds that ``more length''
+does not map to ``more error'' uniformly. Some errors grow: omission rises as input
+documents accumulate~\citep{belem2024single}, recursive merging of $>$100k-token inputs
+compounds hallucination~\citep{ou2025hierarchical}, and end-of-output hallucination grows
+with the \emph{output} length specifically~\citep{yang2025hallucinate}. Others stay flat or
+shrink: per-claim hallucination rate is roughly constant as the document count
+grows~\citep{belem2024single}, factuality error is length-stable~\citep{cream2024}, and
+reading \emph{more} input can \emph{reduce} hallucination by avoiding truncation of unseen
+content~\citep{huang2021efficient}. Our results echo this split---flat fabrication rate
+alongside growing omission---but unlike prior work we measure both on a single controlled
+axis with exact ground truth, and we add the dimension prior work omits: the trajectory of
+each error type, classified statistically.
+
+\para{Positional bias.} The dominant length phenomenon is positional: the
+lost-in-the-middle U-shape, where content in the middle of a long input is least
+reliable~\citep{liu2024lost,ravaut2023context,wan2024positional}. \citet{veseli2025positional}
+show this bias \emph{shifts} as inputs approach the context window: lost-in-the-middle is
+strongest at relative length \Lrel${}\leq 0.5$ and gives way to distance-based ordering as
+\Lrel${}\to 1$. Our needle analysis reproduces the middle-curse and its intensification with
+length, including a collapse of the usual end-recency ``safe zone'' at extreme length,
+consistent with this account.
+
+\para{Beyond-human evaluation and the rater confound.} The novel clause of our question---do
+trends persist where humans cannot do the task?---is exactly where the literature stalls.
+Human faithfulness annotation is infeasible at length (\citet{kim2024fables} report
+$\sim$11 hours and \$40 per book), so studies fall back on auto-raters. But auto-raters
+fail or are biased precisely at length: no LLM rater correlates strongly with humans on
+book-length summaries~\citep{kim2024fables}; the GPT-3.5 evaluator itself suffers the
+middle-curse, so metric correlations can flip sign on long inputs~\citep{ravaut2023context};
+and consistency-based detectors fall to chance on self-consistent
+errors~\citep{tan2025consistent}. \citet{cream2024} frame this explicitly as scalable
+oversight. Mitigations such as sliding-window self-consistency~\citep{li2024slisum} or
+hierarchical merging~\citep{ou2025hierarchical} bracket the design space but do not resolve
+how to \emph{measure} error where humans cannot. Our contribution is methodological: by
+generating documents whose ground truth is exact at any length, we obtain a scorer that does
+not degrade with length, and we use it to directly test extrapolation from the verifiable to
+the beyond-human band---the test the literature calls for but never runs.

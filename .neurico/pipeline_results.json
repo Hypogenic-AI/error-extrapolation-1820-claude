@@ -1,0 +1,27 @@
+{
+  "success": true,
+  "stages": {
+    "resource_finder": {
+      "success": true,
+      "completion_marker": "/workspaces/error-extrapolation-1820-claude/.resource_finder_complete",
+      "outputs": {
+        "literature_review": "/workspaces/error-extrapolation-1820-claude/literature_review.md",
+        "resources_catalog": "/workspaces/error-extrapolation-1820-claude/resources.md",
+        "papers_dir": "/workspaces/error-extrapolation-1820-claude/papers",
+        "datasets_dir": "/workspaces/error-extrapolation-1820-claude/datasets",
+        "code_dir": "/workspaces/error-extrapolation-1820-claude/code"
+      },
+      "log_file": "/workspaces/error-extrapolation-1820-claude/logs/resource_finder_claude.log",
+      "transcript_file": "/workspaces/error-extrapolation-1820-claude/logs/resource_finder_claude_transcript.jsonl",
+      "elapsed_time": 86.14139103889465
+    },
+    "experiment_runner": {
+      "success": true,
+      "return_code": 0,
+      "elapsed_time": 1098.3615562915802,
+      "log_file": "/workspaces/error-extrapolation-1820-claude/logs/execution_claude.log",
+      "transcript_file": "/workspaces/error-extrapolation-1820-claude/logs/execution_claude_transcript.jsonl"
+    }
+  },
+  "work_dir": "/workspaces/error-extrapolation-1820-claude"
+}

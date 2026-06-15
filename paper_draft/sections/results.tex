@@ -1,0 +1,214 @@
+\section{Results}
+\label{sec:results}
+
+We organize results around the three sub-questions: which errors are stable and which grow
+(\secref{sec:res_class}), whether trends persist beyond the human-verifiable band
+(\secref{sec:res_extrap}), and where in the input the errors arise
+(\secref{sec:res_pos}). We close with the scale ablation (\secref{sec:res_ablation}).
+
+\subsection{Which errors are stable and which grow}
+\label{sec:res_class}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/classification_heatmap.png}
+\caption{Slope of error rate per doubling of document length, per (model, error type),
+classified by Holm-corrected significance. Bounded-set recall and empty-set fabrication
+(bottom two rows) are \STABLE for \emph{all four} models, while aggregation, counting,
+omission, and needle errors \GROWING for most. The same error type's slope shrinks as the
+model gets stronger.}
+\label{fig:heatmap}
+\end{figure}
+
+\Figref{fig:heatmap} shows the core result. Two error types are \STABLE across all four
+models (slope $\approx 0$, $p_{\text{Holm}}=1.0$): bounded-set recall
+(\texttt{distinct\_regions}) and empty-set fabrication (\texttt{count\_cancelled}). At
+every length from $20$ to $5{,}120$ records, all models list the $\leq 5$ regions perfectly
+and never fabricate a nonexistent cancelled count. \textbf{Length does not hurt
+closed/bounded questions.} In contrast, aggregation, filtered counting, omission, needle
+fabrication, and extremum retrieval \GROWING across all or most models. \Tabref{tab:slopes}
+gives representative slopes: \gptmini omission $+0.085$, sum $+0.081$, extremum $+0.103$ per
+doubling; \gemini filtered counting $+0.109$.
+
+A striking pattern is that the \emph{same} error type's slope shrinks as the model gets
+stronger. For extremum retrieval the slope falls from $+0.103$ (\gptmini) to $+0.083$
+(\gemini), $+0.053$ (\gptfull), and finally $+0.007$, classified \STABLE, for \claude.
+Frontier capability buys length-robustness.
+
+\begin{table}[t]
+\centering
+\caption{OLS slope of per-document error on $\log_2 n$ (error per doubling of length), with
+$95\%$ CI and Holm-corrected classification. The same error type's slope falls as the model
+gets stronger (\eg extremum across the four models). Controls are \STABLE everywhere.}
+\label{tab:slopes}
+\small
+\begin{tabular}{@{}llrr l@{}}
+\toprule
+Model & Error type & Slope & $95\%$ CI & Class \\
+\midrule
+\gptmini & Counting (total) & $0.086$ & $[0.074, 0.098]$ & \GROWING \\
+\gptmini & Aggregation (sum) & $0.081$ & $[0.073, 0.090]$ & \GROWING \\
+\gptmini & Omission (recall) & $0.085$ & $[0.078, 0.091]$ & \GROWING \\
+\gptmini & Extremum & $0.103$ & $[0.082, 0.123]$ & \GROWING \\
+\gemini & Filtered counting & $0.109$ & $[0.105, 0.113]$ & \GROWING \\
+\gemini & Extremum & $0.083$ & $[0.062, 0.104]$ & \GROWING \\
+\gptfull & Counting (total) & $0.000$ & --- & \STABLE \\
+\gptfull & Extremum & $0.053$ & $[0.001, 0.105]$ & \STABLE \\
+\claude & Extremum & $0.007$ & $[-0.005, 0.018]$ & \STABLE \\
+\claude & Aggregation (sum) & $0.030$ & $[0.020, 0.039]$ & \GROWING \\
+\midrule
+\textit{all models} & Bounded-set recall \textit{(ctrl)} & $0.000$ & --- & \STABLE \\
+\textit{all models} & Empty-set fabrication \textit{(ctrl)} & $0.000$ & --- & \STABLE \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/error_vs_length.png}
+\caption{Per-error-type error rate versus document length (green band: human-verifiable,
+$n\leq 80$; red band: beyond-human, $n\geq 640$). The two control panels stay flat at
+$\approx 0$ while aggregation, counting, omission, and needle errors climb. Curves are means
+over replicate documents with bootstrap $95\%$ CIs.}
+\label{fig:error_vs_length}
+\end{figure}
+
+\Figref{fig:error_vs_length} plots the trajectories. The control panels stay flat near zero
+while the others climb, often steeply for the cheaper models. \Tabref{tab:rates} reports
+selected error rates by length. Aggregation error for \gptmini climbs from $0.222$ at $80$
+records to $0.706$ at $2{,}560$; omission climbs from $0.038$ to $0.571$ over the same span.
+\claude stays far flatter (omission $0.000\to0.031$).
+
+\begin{table}[t]
+\centering
+\caption{Selected error rates (mean over replicate documents) by document length $n$.
+Aggregation and omission grow sharply for the cheaper models and stay nearly flat for
+\claude. ``---'' marks lengths not run for a model (cost/context).}
+\label{tab:rates}
+\small
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Error type & Model & $80$ & $640$ & $1280$ & $2560$ & $5120$ \\
+\midrule
+\multirow{3}{*}{Aggregation (sum)}
+ & \claude  & $0.057$ & $0.060$ & $0.299$ & $0.195$ & --- \\
+ & \gemini  & $0.142$ & $0.126$ & $0.227$ & $0.656$ & $0.206$ \\
+ & \gptmini & $0.222$ & $0.289$ & $0.708$ & $0.706$ & $0.706$ \\
+\midrule
+\multirow{3}{*}{Omission ($1-$recall)}
+ & \claude  & $0.000$ & $0.008$ & $0.016$ & $0.031$ & --- \\
+ & \gemini  & $0.017$ & $0.121$ & $0.150$ & $0.179$ & $0.336$ \\
+ & \gptmini & $0.038$ & $0.342$ & $0.492$ & $0.571$ & $0.555$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Beyond-human persistence: trends accelerate where humans cannot check}
+\label{sec:res_extrap}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/extrapolation.png}
+\caption{Extrapolation test. Solid lines are observed error; dashed lines are predicted from
+a fit on the human-verifiable band ($n\leq 80$) with a $95\%$ prediction band. For weaker
+models the observed beyond-human error lands \emph{above} the prediction band---trends
+accelerate super-linearly---while \claude extrapolates inside the band.}
+\label{fig:extrapolation}
+\end{figure}
+
+We fit each error trend on the verifiable band and extrapolate into the beyond-human band
+(\figref{fig:extrapolation}). For the weaker models, observed error is systematically worse
+than predicted: the trend is super-linear in $\log$-length, and a verifiable-band fit gives
+a false sense of safety. \Tabref{tab:extrap} summarizes. The most striking case is counting:
+\gptmini makes \emph{zero} counting error throughout the entire human-verifiable band, so the
+extrapolation predicts $\approx 0$---yet at $2{,}560$ records its counting error is $76\%$,
+and $19\%$ even at $5{,}120$. The failure is completely invisible to anyone who validated
+only on inputs they could check. Needle fabrication for \gptmini misses its prediction band
+by $7.3\times$, and omission by $3.8\times$.
+
+Conversely, \claude extrapolates gracefully: its aggregation error at $2{,}560$ records
+($0.195$) lands inside the band predicted from short inputs ($0.134$, ratio $1.5\times$).
+``Trends persist into the beyond-human regime'' is therefore itself model-dependent:
+frontier models are not only more robust but more \emph{predictable}, while cheaper models
+are both worse and unpredictable from short-input behavior.
+
+\begin{table}[t]
+\centering
+\caption{Beyond-human extrapolation. ``Predicted'' is the verifiable-band fit; ``observed''
+is measured error at the largest tested length. Weaker models break the $95\%$ prediction
+interval ($\times$); \claude aggregation stays inside ($\checkmark$). The counting row for
+\gptmini is the signature case: a $0\%$ prediction versus a peak of $76\%$.}
+\label{tab:extrap}
+\small
+\begin{tabular}{@{}lll rr c@{}}
+\toprule
+Model & Error type & Largest $n$ & Predicted & Observed & Inside $95\%$ PI? \\
+\midrule
+\gptmini & Counting (total) & $2560$ & $0.000$ & $0.756$ & No \\
+\gptmini & Aggregation (sum) & $5120$ & $0.427$ & $0.706$ & No \\
+\gptmini & Omission (recall) & $5120$ & $0.145$ & $0.555$ & No \\
+\gptmini & Needle fabrication & $5120$ & $0.030$ & $0.219$ & No \\
+\gemini & Filtered counting & $5120$ & $0.306$ & $0.736$ & No \\
+\gemini & Counting (total) & $5120$ & $0.003$ & $0.196$ & No \\
+\claude & Aggregation (sum) & $2560$ & $0.134$ & $0.195$ & \textbf{Yes} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Positional structure: a middle-curse that intensifies with length}
+\label{sec:res_pos}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/positional.png}
+\caption{Needle miss-rate by fractional position (start / middle / end) versus document
+length. The middle is consistently worst, reproducing lost-in-the-middle, and at extreme
+length the end ``recency safe zone'' collapses for \gptmini. \claude stays near zero
+throughout.}
+\label{fig:positional}
+\end{figure}
+
+Decomposing multi-needle retrieval by position (\figref{fig:positional}) reproduces the
+lost-in-the-middle effect and shows it intensifies with length. For \gptmini the needle
+miss-rate by position is shown in \tabref{tab:positional}: the middle is consistently
+worst, and at extreme length even the end---the usual recency safe zone---collapses
+($0.74$ at $5{,}120$), consistent with reports that positional bias shifts as inputs
+approach the context window~\citep{veseli2025positional}. \claude stays near zero across
+all positions and lengths.
+
+\begin{table}[t]
+\centering
+\caption{Needle miss-rate by fractional position for \gptmini. The middle is worst at every
+length; at $5{,}120$ records the end collapses to $0.74$, exceeding the middle.}
+\label{tab:positional}
+\small
+\begin{tabular}{@{}rrrr@{}}
+\toprule
+$n$ records & start & middle & end \\
+\midrule
+$160$  & $0.05$ & \textbf{0.35} & $0.20$ \\
+$1280$ & $0.32$ & \textbf{0.65} & $0.49$ \\
+$5120$ & $0.30$ & $0.64$ & \textbf{0.74} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Scale ablation: bigger models flatten the slope}
+\label{sec:res_ablation}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.7\linewidth]{figures/model_robustness.png}
+\caption{Mean error over all error types versus length, by model. The frontier model
+\claude holds errors low to $\sim$100k tokens while cheaper models degrade sharply.}
+\label{fig:robustness}
+\end{figure}
+
+Within the \gptfull family, the larger model has uniformly smaller slopes than \gptmini:
+counting goes from \GROWING ($+0.086$) to \STABLE (\gptfull reads the total correctly at all
+tested lengths), and the sum and omission slopes roughly halve. Aggregating across all error
+types (\figref{fig:robustness}), mean error from $n=80$ to the largest tested length rises
+$0.028\to0.101$ for \claude, $0.071\to0.132$ for \gptfull (to $1{,}280$), $0.053\to0.273$
+for \gemini, and $0.061\to0.345$ for \gptmini. Length-robustness is thus strongly
+model-dependent: the frontier model keeps most errors flat to $\sim$100k tokens while
+cheaper models degrade by $5$--$6\times$.

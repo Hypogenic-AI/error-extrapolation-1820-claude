@@ -1,0 +1,25 @@
+\section{Conclusion}
+\label{sec:conclusion}
+
+We asked how the types and rates of LLM summarization errors change as documents grow, which
+errors stay stable and which grow, and whether trends measured where humans can check persist
+where they cannot. Using \orderlog---a synthetic summarization task with exact programmatic
+ground truth at any length---we showed that error-versus-length is not a single law: bounded
+and closed-set errors stay flat while aggregation, counting, coverage, and needle-retrieval
+errors grow, and the growing trends \emph{accelerate} in the beyond-human regime, so
+reliability measured on human-checkable inputs systematically overstates reliability where it
+matters most. Length-robustness is strongly model-dependent: a frontier model holds most
+errors flat to $\sim$100k tokens and extrapolates predictably, while cheaper models fail
+super-linearly and unpredictably.
+
+\para{Key takeaway.} Never assume a summarization metric validated on short inputs holds at
+length---for the questions that scale with the document, it can be optimistic by a wide and
+invisible margin.
+
+\para{Future work.} We see five directions: (1) a natural-prose arm with planted,
+exactly-scorable facts to test transfer; (2) randomized IDs to clean the counting metric;
+(3) an explicit sweep of relative length \Lrel to test the end-degradation prediction;
+(4) testing mitigations the literature brackets---sliding-window self-consistency versus
+hierarchical merging---to see which \emph{flattens} which error-type slope; and (5)
+extending the beyond-human band toward 1M tokens for frontier models to find where even
+their stable error types finally break.
