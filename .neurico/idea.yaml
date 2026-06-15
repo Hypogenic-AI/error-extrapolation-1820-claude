@@ -1,0 +1,25 @@
+idea:
+  title: Error Extrapolation
+  domain: artificial_intelligence
+  hypothesis: 'Investigate how the types and rates of errors made by large language
+    models (LLMs) when summarizing large amounts of data change as document length
+    increases, identifying which errors remain stable and which grow with length,
+    and whether these trends persist in regimes where humans cannot perform the same
+    task.
+
+    '
+  background:
+    description: "LLMs can already do at least one thing better than most humans\u2014\
+      ingest huge amounts of data and summarize aspects of it. If we look at how this\
+      \ scales with document length, what kind of errors are stable over length and\
+      \ which ones grow? Will this transfer to other regimes where humans can't even\
+      \ attempt to do the same thing as an LLM?\n"
+  metadata:
+    author: Ari Holtzman
+    source: IdeaHub
+    source_url: https://hypogenic.ai/ideahub/idea/mAWgtn8xffkwpABBiSB2
+    idea_id: error_extrapolation_20260615_040320_b143bed7
+    created_at: '2026-06-15T04:03:20.147522'
+    status: submitted
+    github_repo_name: error-extrapolation-1820-claude
+    github_repo_url: https://github.com/Hypogenic-AI/error-extrapolation-1820-claude
